@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch-path=./server.js --watch-path=./api server.js --dev",
+    "dev": "node --watch-path=./server.js --watch-path=./server server.js --dev",
     "build": "vite build",
     "start": "node server.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.3.0",
