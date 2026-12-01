@@ -7,6 +7,8 @@ import UsernameField, { suggestHandle } from '../components/UsernameField';
 import { maxDob } from './Consent';
 import { LEGAL } from '../legal';
 import { PasswordChecklist, passwordOk, nameError } from '../validate';
+import Landing from './Landing';
+import { useIsDesktop } from '../useDesktop';
 
 // One welcome screen, then Get Started -> sign up (add entries here to make it a swipeable carousel again)
 const SLIDES = [
@@ -42,6 +44,7 @@ export default function AuthPage() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
+  const desk = useIsDesktop();
 
   const set = (k) => (e) => {
     setErr('');
@@ -163,6 +166,16 @@ export default function AuthPage() {
   const first = form.name.trim().split(/\s+/)[0];
 
   // ---------------- screens ----------------
+  // PC: a full landing page instead of the one-screen welcome
+  if (screen === 'intro' && desk) {
+    return (
+      <Landing
+        onLogin={() => go('login')}
+        onSignup={() => go('signup')}
+        legal={<><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/guidelines">Guidelines</a></>}
+      />
+    );
+  }
   if (screen === 'intro') {
     const s = SLIDES[slide];
     return (
