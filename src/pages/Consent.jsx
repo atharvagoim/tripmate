@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { LEGAL } from '../legal';
+import { AuthBrand } from './Auth';
 
 export function maxDob() {
   const d = new Date();
@@ -37,7 +38,7 @@ export default function Consent() {
   if (blocked) {
     return (
       <div className="ob">
-        <div className="ob-art short"><img src="/scenes/backwaters.webp" alt="" className="on" /></div>
+        <div className="ob-art short"><img src="/scenes/backwaters.webp" alt="" className="on" /><AuthBrand /></div>
         <div className="ob-sheet">
           <div className="ob-copy">
             <h1>TripMate is for adults</h1>
@@ -51,7 +52,7 @@ export default function Consent() {
 
   return (
     <div className="ob">
-      <div className="ob-art short"><img src="/scenes/backwaters.webp" alt="" className="on" /></div>
+      <div className="ob-art short"><img src="/scenes/backwaters.webp" alt="" className="on" /><AuthBrand /></div>
       <form className="ob-sheet" onSubmit={save}>
         <div className="ob-copy">
           <h1>{needDob ? 'One quick thing' : 'We updated our terms'}</h1>

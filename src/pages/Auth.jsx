@@ -172,6 +172,7 @@ export default function AuthPage() {
             <img key={x.img} src={x.img} alt="" className={i === slide ? 'on' : ''} draggable="false" />
           ))}
           <span className="ob-logo"><Logo height={40} ink="#fff" /></span>
+          <AuthBrand />
         </div>
         <div className="ob-sheet" onPointerDown={onDown} onPointerUp={onUp}>
           {SLIDES.length > 1 && <div className="ob-dots" role="tablist" aria-label="Welcome slides">
@@ -205,6 +206,7 @@ export default function AuthPage() {
       <div className="ob">
         <div className="ob-art short">
           <img src="/scenes/backwaters.webp" alt="" className="on" />
+          <AuthBrand />
           <button className="ob-back" onClick={() => { setErr(''); setScreen('login'); }} aria-label="Back"><Chevron /></button>
         </div>
         <form className="ob-sheet" onSubmit={sent ? (e) => { e.preventDefault(); setScreen('login'); } : forgot}>
@@ -246,6 +248,7 @@ export default function AuthPage() {
       <div className="ob">
         <div className="ob-art short">
           <img src="/scenes/backwaters.webp" alt="" className="on" />
+          <AuthBrand />
         </div>
         <form className="ob-sheet" onSubmit={reset}>
           <div className="ob-copy">
@@ -285,6 +288,7 @@ export default function AuthPage() {
       <div className="ob">
         <div className="ob-art">
           <img src="/scenes/backwaters.webp" alt="" className="on" />
+          <AuthBrand />
           {!joining && <button className="ob-back" onClick={() => go('intro')} aria-label="Back"><Chevron /></button>}
         </div>
         <form className="ob-sheet" onSubmit={login}>
@@ -321,7 +325,8 @@ export default function AuthPage() {
   if (underage) {
     return (
       <div className="ob">
-        <div className="ob-art short"><img src="/scenes/backwaters.webp" alt="" className="on" /></div>
+        <div className="ob-art short"><img src="/scenes/backwaters.webp" alt="" className="on" />
+          <AuthBrand /></div>
         <div className="ob-sheet">
           <div className="ob-copy">
             <h1>Sorry, TripMate is for adults</h1>
@@ -349,6 +354,7 @@ export default function AuthPage() {
     <div className="ob">
       <div className="ob-art short">
         <img src="/scenes/backwaters.webp" alt="" className="on" />
+          <AuthBrand />
         <button className="ob-back" onClick={back} aria-label="Back"><Chevron /></button>
       </div>
       <form className="ob-sheet" onSubmit={next} noValidate>
@@ -426,6 +432,25 @@ export default function AuthPage() {
           </p>
         </div>
       </form>
+    </div>
+  );
+}
+
+
+// PC only: the picture panel says what TripMate is (hidden on phones by CSS)
+export function AuthBrand() {
+  return (
+    <div className="ob-brand" aria-hidden="true">
+      <Logo height={40} ink="#fff" />
+      <div className="ob-brand-bottom">
+        <h2>Plan trips with your mates.</h2>
+        <p>Stays, travel, budget, polls and group chat, all in one place.</p>
+        <ul>
+          <li>Group chat & polls</li>
+          <li>Budget that splits itself</li>
+          <li>Day-by-day itinerary</li>
+        </ul>
+      </div>
     </div>
   );
 }
