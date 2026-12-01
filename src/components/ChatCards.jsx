@@ -62,7 +62,7 @@ export function ChatCard({ card, onOpen }) {
 export const cardTab = (card) => (card.kind === 'place' ? 'saved' : 'plan');
 
 // Pick a trip item to share
-export function ShareSheet({ tripId, onPick, onClose }) {
+export function ShareSheet({ tripId, onPick, onClose, title = 'Share in chat', action = 'Send' }) {
   const [trip, setTrip] = useState(null);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState('day');
@@ -106,7 +106,7 @@ export function ShareSheet({ tripId, onPick, onClose }) {
   const empty = { day: 'Nothing on the itinerary yet.', stay: 'No stays added yet.', travel: 'No travel added yet.', place: 'No saved places yet.' }[tab];
 
   return (
-    <Modal title="Share in chat" onClose={onClose} className="share-sheet">
+    <Modal title={title} onClose={onClose} className="share-sheet">
       <div className="ss-tabs" role="tablist">
         {TABS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
@@ -118,13 +118,13 @@ export function ShareSheet({ tripId, onPick, onClose }) {
       <ul className="ss-list">
         {rows.map((r) => (
           <li key={r.key}>
-            <button className="ss-row" onClick={() => onPick(r.card)}>
+            <button className="ss-row" onClick={() => onPick(r.card, r)}>
               <span className="ss-ico">{r.icon}</span>
               <span className="ss-main">
                 <span className="ss-title">{r.title}</span>
                 {r.sub && <span className="ss-sub">{r.sub}</span>}
               </span>
-              <span className="ss-send">Send</span>
+              <span className="ss-send">{action}</span>
             </button>
           </li>
         ))}

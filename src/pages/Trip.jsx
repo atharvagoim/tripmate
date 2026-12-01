@@ -47,7 +47,6 @@ export default function Trip() {
   const [err, setErr] = useState('');
   const [modal, setModal] = useState(null); // {type, item}
   const [chatUnread, setChatUnread] = useState(0);
-
   useEffect(() => {
     api(`/trips/${id}`)
       .then((d) => {
@@ -171,7 +170,7 @@ export default function Trip() {
       <header className="trip-head">
         <BackButton label="All trips" />
         <h1 className="trip-head-title">
-          {trip.title}
+          <span className="trip-name">{trip.title}</span>
           {/* Dates next to the name, only once they're set */}
           {trip.startDate && (
             <span className="trip-head-dates">

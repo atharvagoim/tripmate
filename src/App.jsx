@@ -9,22 +9,38 @@ import Join from './pages/Join';
 import Settings from './pages/Settings';
 import Profile from './pages/Profile';
 import Follows from './pages/Follows';
-import Messages from './pages/Messages';
-import Chat from './pages/Chat';
+import DmSplit from './pages/DmSplit';
+import SideNav from './components/SideNav';
+import { useIsDesktop } from './useDesktop';
+import Legal from './pages/Legal';
+import Consent from './pages/Consent';
 import TripChat from './pages/TripChat';
 
 // Each screen draws its own header (see the Figma frames), so the shell is just the page area.
 // Trip pages are full-bleed (photo header); the rest sit in a phone-width column.
 function Shell({ children }) {
   const { pathname } = useLocation();
+  const desk = useIsDesktop();
   const wide = pathname.startsWith('/trips/') && !pathname.endsWith('/edit');
-  return <main className={wide ? 'page-wide' : 'page-narrow'}>{children}</main>;
+  const main = <main className={wide ? 'page-wide' : 'page-narrow'}>{children}</main>;
+  // Desktop: a sidebar on the left and the page beside it
+  return desk ? (
+    <div className="app-desk">
+      <SideNav />
+      <div className="app-desk-main">{main}</div>
+    </div>
+  ) : main;
 }
 
 export default function App() {
   const { user, ready } = useAuth();
+  const { pathname } = useLocation();
+  // Legal pages are readable by anyone, logged in or not
+  const legal = { '/terms': 'terms', '/privacy': 'privacy', '/guidelines': 'guidelines' }[pathname];
+  if (legal) return <Legal doc={legal} />;
   if (!ready) return <div className="center-screen"><div className="spinner" /></div>;
   if (!user) return <AuthPage />;
+  if (user.needsConsent) return <Consent />;
   return (
     <Shell>
       <Routes>
@@ -39,8 +55,8 @@ export default function App() {
         <Route path="/people/:id" element={<Profile />} />
         <Route path="/people/:id/followers" element={<Follows tab="followers" />} />
         <Route path="/people/:id/following" element={<Follows tab="following" />} />
-        <Route path="/messages" element={<Messages />} />
-        <Route path="/messages/:id" element={<Chat />} />
+        <Route path="/messages" element={<DmSplit />} />
+        <Route path="/messages/:id" element={<DmSplit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

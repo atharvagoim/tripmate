@@ -36,7 +36,7 @@ export function useUnreadDMs(everyMs = 20000) {
   return n;
 }
 
-export default function Messages() {
+export default function Messages({ activeId } = {}) {
   const { user } = useAuth();
   const nav = useNavigate();
   const [data, setData] = useState(null);
@@ -64,14 +64,15 @@ export default function Messages() {
   const chats = (data?.conversations || []).filter((c) => match(c.person));
   const talking = new Set((data?.conversations || []).map((c) => c.person.id));
   const mates = (data?.mates || []).filter(match);
-  // Trip mates you haven't talked to yet come first in the row
-  const row = [...mates.filter((m) => !talking.has(m.id)), ...mates.filter((m) => talking.has(m.id))];
+  // Trip mates you haven't talked to yet: listed when you search, or when there are no chats yet
+  const newMates = mates.filter((m) => !talking.has(m.id));
+  const showNew = newMates.length > 0 && (q.trim() || chats.length === 0);
 
   return (
     <div className="dm-inbox">
       <header className="dm-head">
         <BackButton to="/" />
-        <h1>{user.handle ? user.handle : 'Messages'}</h1>
+        <h1>Messages</h1>
         <span className="dm-head-space" />
       </header>
 
@@ -83,28 +84,14 @@ export default function Messages() {
       {err && <div className="error">{err}</div>}
       {!data && !err && <div className="spinner" />}
 
-      {data && row.length > 0 && (
-        <div className="dm-mates" aria-label="Your trip mates">
-          {row.map((m) => (
-            <button key={m.id} className="dm-mate" onClick={() => nav(`/messages/${m.id}`)} title={m.trips.join(', ')}>
-              <span className="dm-mate-ring"><Avatar name={m.name} src={m.avatar} size={62} /></span>
-              <span className="dm-mate-name">{m.name.split(' ')[0]}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
       {data && (
         <>
-          <div className="dm-section">
-            <h2>Messages</h2>
-          </div>
-          {chats.length === 0 && (
+          {chats.length === 0 && !showNew && (
             <div className="dm-empty">
-              {data.mates.length ? (
+              {data.mates?.length ? (
                 <>
                   <p className="dm-empty-title">{q ? 'No one by that name' : 'No messages yet'}</p>
-                  {!q && <p className="dm-empty-sub">Tap a trip mate above to say hi and sort out the plans.</p>}
+                  {!q && <p className="dm-empty-sub">Search for a trip mate to say hi and sort out the plans.</p>}
                 </>
               ) : (
                 <>
@@ -117,7 +104,7 @@ export default function Messages() {
           <ul className="dm-list">
             {chats.map((c) => (
               <li key={c.id}>
-                <Link className={`dm-row ${c.unread ? 'unread' : ''}`} to={`/messages/${c.person.id}`}>
+                <Link className={`dm-row ${c.unread ? 'unread' : ''} ${activeId === c.person.id ? 'active' : ''}`} to={`/messages/${c.person.id}`}>
                   <Avatar name={c.person.name} src={c.person.avatar} size={56} />
                   <span className="dm-row-main">
                     <span className="dm-row-name">{c.person.name}</span>
@@ -131,6 +118,24 @@ export default function Messages() {
               </li>
             ))}
           </ul>
+          {showNew && (
+            <>
+              <div className="dm-section"><h2>{chats.length ? 'Start a chat' : 'Your trip mates'}</h2></div>
+              <ul className="dm-list">
+                {newMates.map((m) => (
+                  <li key={m.id}>
+                    <Link className="dm-row" to={`/messages/${m.id}`}>
+                      <Avatar name={m.name} src={m.avatar} size={56} />
+                      <span className="dm-row-main">
+                        <span className="dm-row-name">{m.name}</span>
+                        <span className="dm-row-last"><span className="dm-row-text">{m.trips?.length ? `On ${m.trips.slice(0, 2).join(' & ')}` : 'Say hi'}</span></span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </>
       )}
       <BottomNav unread={data?.unread || 0} />

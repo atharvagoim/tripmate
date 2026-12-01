@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { Avatar } from '../components/Mates';
 import { BackButton } from '../components/ui';
 import UsernameField from '../components/UsernameField';
+import { PasswordChecklist, passwordOk, nameError } from '../validate';
 import Modal from '../components/Modal';
 import DeleteTrip from '../components/DeleteTrip';
 import { fmtTripRange } from '../components/ui';
@@ -123,8 +124,23 @@ function ProfileSection() {
             <input value={homeCity} onChange={(e) => setHomeCity(e.target.value)} placeholder="Mumbai" maxLength={80} />
           </label>
         </div>
-        <UsernameField value={handle} onChange={setHandle} current={user.handle || ''} onStatus={setHandleOk} />
+        {user.nextHandleChange ? (
+          <label>Username
+            <input value={`@${user.handle}`} disabled />
+            <span className="field-note">You can change your username again on {new Date(user.nextHandleChange).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.</span>
+          </label>
+        ) : (
+          <div>
+            <UsernameField value={handle} onChange={setHandle} current={user.handle || ''} onStatus={setHandleOk} />
+            <span className="field-note">You can change your username once every 14 days.</span>
+          </div>
+        )}
         <label>Email<input value={user.email} disabled /></label>
+        {user.dob && (
+          <label>Date of birth <span className="muted">(can't be changed)</span>
+            <input value={new Date(`${user.dob}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} disabled />
+          </label>
+        )}
         <Status ok={ok} err={err} />
         <div className="form-actions">
           {dirty && (
@@ -132,7 +148,7 @@ function ProfileSection() {
               Undo changes
             </button>
           )}
-          <button className="btn primary" disabled={busy || !dirty || !handleOk}>{busy ? 'Saving…' : 'Save profile'}</button>
+          <button className="btn primary" disabled={busy || !dirty || !handleOk || Boolean(nameError(name))}>{busy ? 'Saving…' : 'Save profile'}</button>
         </div>
       </form>
     </Section>
@@ -151,7 +167,8 @@ function PasswordSection() {
     e.preventDefault();
     setErr('');
     setOk('');
-    if (f.next.length < 6) return setErr('New password must be at least 6 characters');
+    if (!passwordOk(f.next)) return setErr('New password needs at least 8 characters, a letter and a number');
+    if (f.next === f.current) return setErr('Choose a password different from your current one');
     if (f.next !== f.confirm) return setErr("New passwords don't match");
     setBusy(true);
     try {
@@ -183,8 +200,8 @@ function PasswordSection() {
           <form className="form" onSubmit={save}>
             <label>Current password<input type="password" autoComplete="current-password" value={f.current} onChange={set('current')} required /></label>
             <div className="grid2">
-              <label>New password<input type="password" autoComplete="new-password" minLength={6} value={f.next} onChange={set('next')} required /></label>
-              <label>Confirm new password<input type="password" autoComplete="new-password" minLength={6} value={f.confirm} onChange={set('confirm')} required /></label>
+              <label>New password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={f.next} onChange={set('next')} required />{f.next && <PasswordChecklist value={f.next} />}</label>
+              <label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={f.confirm} onChange={set('confirm')} required />{f.confirm && f.confirm !== f.next && <span className="field-note bad">Doesn't match yet</span>}</label>
             </div>
             <Status ok={ok} err={err} />
             <div className="form-actions">
@@ -381,6 +398,12 @@ export default function Settings() {
       <ProfileSection />
       <TripsSection />
       <PasswordSection />
+      <section className="card settings-section legal-links">
+        <h3>Legal</h3>
+        <Link to="/terms">Terms of Service</Link>
+        <Link to="/privacy">Privacy Policy</Link>
+        <Link to="/guidelines">Community Guidelines</Link>
+      </section>
       <DangerSection />
     </div>
   );

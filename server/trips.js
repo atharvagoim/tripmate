@@ -3,6 +3,9 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Trip, TripMessage, User, findUserByEmail } from './db.js';
 import { decrypt } from './lib/crypto.js';
+import { checkTrip, checkItem, friendlyValidation } from './lib/validate.js';
+// the item as it would be after a change (decrypted current values + the change), for cross-field rules
+const mergedItem = (doc, body) => ({ ...(doc ? doc.toObject({ getters: true }) : {}), ...body });
 import { requireAuth } from './auth.js';
 import { tripCover, placesKey } from './media.js';
 
@@ -159,6 +162,8 @@ r.post('/join/:code', async (req, res, next) => {
 // ---- Trips ----
 r.get('/', async (req, res, next) => {
   try {
+    const me = await User.findById(req.userId).select('pinnedTrips').lean();
+    const pins = (me?.pinnedTrips || []).map(String);
     const trips = await Trip.find(canAccess(req.userId))
       .populate('user', 'name avatar')
       .populate('members.user', 'name avatar')
@@ -181,6 +186,8 @@ r.get('/', async (req, res, next) => {
         suggestions: undefined,
         chatReads: undefined,
         isOwner: isOwner(t, req.userId),
+        pinned: pins.includes(String(t._id)),
+        pinOrder: pins.indexOf(String(t._id)),
         myMemberId: isOwner(t, req.userId) ? null : String((t.members || []).find((m) => String(m.user?._id ?? m.user) === String(req.userId))?._id || ''),
         user: t.user ? { _id: t.user._id, name: t.user.name } : t.user,
         ownerName: t.user?.name || '',
@@ -199,6 +206,8 @@ r.post('/', async (req, res, next) => {
   try {
     if (!req.body?.title) return res.status(400).json({ error: 'Trip title is required' });
     const fields = pick(req.body, TRIP_FIELDS);
+    const v = checkTrip(fields, { creating: true });
+    if (v) return res.status(400).json(v);
     const trip = new Trip({ ...fields, user: req.userId });
     if (fields.cover) trip.coverFor = placesKey(trip);
     await trip.save();
@@ -223,6 +232,8 @@ r.patch('/:id', async (req, res, next) => {
     const trip = await loadTrip(req, res);
     if (!trip) return;
     const fields = pick(req.body, TRIP_FIELDS);
+    const tv = checkTrip({ ...fields, ...(fields.startDate || fields.endDate ? { startDate: fields.startDate ?? trip.startDate, endDate: fields.endDate ?? trip.endDate } : {}) });
+    if (tv) return res.status(400).json(tv);
     if (!isOwner(trip, req.userId)) return suggest(req, res, trip, { action: 'update', path: 'trip', data: fields });
     Object.assign(trip, fields);
     if (fields.cover) trip.coverFor = placesKey(trip);
@@ -239,6 +250,7 @@ r.delete('/:id', async (req, res, next) => {
     if (!trip) return;
     if (!isOwner(trip, req.userId)) return res.status(403).json({ error: 'Only the trip owner can delete it' });
     await TripMessage.deleteMany({ trip: trip._id });
+    await User.updateMany({ pinnedTrips: trip._id }, { $pull: { pinnedTrips: trip._id } });
     await trip.deleteOne();
     res.json({ ok: true });
   } catch (e) {
@@ -287,6 +299,7 @@ r.delete('/:id/members/:memberId', async (req, res, next) => {
     if (member.user) trip.suggestions = trip.suggestions.filter((x) => String(x.by?._id ?? x.by) !== String(member.user?._id ?? member.user));
     member.deleteOne();
     await trip.save();
+    if (member.user) await User.updateOne({ _id: member.user?._id ?? member.user }, { $pull: { pinnedTrips: trip._id } });
     res.json(leaving ? { left: true } : { trip });
   } catch (e) {
     next(e);
@@ -355,6 +368,8 @@ function subRoutes(path) {
       if (!trip) return;
       const { _id, ...rest } = req.body || {};
       const body = cleanSplit(trip, rest);
+      const iv = checkItem(path, body, body, { creating: true });
+      if (iv) return res.status(400).json(iv);
       if (PLANNED.includes(path) && !isOwner(trip, req.userId)) {
         const err = trip[path].create(body).validateSync();
         if (err) return res.status(400).json({ error: err.message });
@@ -365,7 +380,7 @@ function subRoutes(path) {
       await trip.save();
       res.status(201).json({ trip });
     } catch (e) {
-      if (e.name === 'ValidationError') return res.status(400).json({ error: e.message });
+      if (e.name === 'ValidationError') return res.status(400).json({ error: friendlyValidation(e) });
       next(e);
     }
   });
@@ -378,6 +393,8 @@ function subRoutes(path) {
       if (!doc) return res.status(404).json({ error: 'Item not found' });
       const { _id, ...rest } = req.body || {};
       const body = cleanSplit(trip, rest);
+      const iv = checkItem(path, body, mergedItem(doc, body));
+      if (iv) return res.status(400).json(iv);
       if (!isOwner(trip, req.userId)) {
         if (PLANNED.includes(path)) return suggest(req, res, trip, { action: 'update', path, subId: doc._id, data: body });
         if (path === 'saved' && 'planAt' in body) {
@@ -391,7 +408,7 @@ function subRoutes(path) {
       await trip.save();
       res.json({ trip });
     } catch (e) {
-      if (e.name === 'ValidationError') return res.status(400).json({ error: e.message });
+      if (e.name === 'ValidationError') return res.status(400).json({ error: friendlyValidation(e) });
       next(e);
     }
   });
@@ -453,7 +470,7 @@ r.post('/:id/suggestions/:sid/approve', async (req, res, next) => {
     await trip.save();
     res.json({ trip });
   } catch (e) {
-    if (e.name === 'ValidationError') return res.status(400).json({ error: e.message });
+    if (e.name === 'ValidationError') return res.status(400).json({ error: friendlyValidation(e) });
     next(e);
   }
 });
@@ -470,6 +487,21 @@ r.delete('/:id/suggestions/:sid', async (req, res, next) => {
     sg.deleteOne();
     await trip.save();
     res.json({ trip });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Pin / unpin a trip on your own home page
+r.post('/:id/pin', async (req, res, next) => {
+  try {
+    const trip = await loadTrip(req, res);
+    if (!trip) return;
+    const pin = req.body?.pinned !== false;
+    const update = pin ? { $pull: { pinnedTrips: trip._id } } : { $pull: { pinnedTrips: trip._id } };
+    await User.updateOne({ _id: req.userId }, update);
+    if (pin) await User.updateOne({ _id: req.userId }, { $push: { pinnedTrips: { $each: [trip._id], $position: 0, $slice: 50 } } });
+    res.json({ pinned: pin });
   } catch (e) {
     next(e);
   }
@@ -496,15 +528,32 @@ const parseCard = (c) => {
 async function chatReplies(msgs) {
   const ids = [...new Set(msgs.map((m) => m.replyTo && String(m.replyTo)).filter(Boolean))];
   if (!ids.length) return new Map();
-  const found = await TripMessage.find({ _id: { $in: ids } }).select('from text card').lean();
+  const found = await TripMessage.find({ _id: { $in: ids } }).select('from text card poll').lean();
   return new Map(found.map((q) => {
     const card = parseCard(q.card);
-    return [String(q._id), { id: String(q._id), from: String(q.from), text: decrypt(q.text || '').slice(0, 140), card: card ? { kind: card.kind, title: card.title } : null }];
+    return [String(q._id), { id: String(q._id), from: String(q.from), text: (decrypt(q.text || '') || (parseCard(q.poll)?.question ? `Poll: ${parseCard(q.poll).question}` : '')).slice(0, 140), card: card ? { kind: card.kind, title: card.title } : null }];
   }));
 }
 const replyOut = (m, replies) => (m.replyTo ? replies.get(String(m.replyTo)) || { id: String(m.replyTo), deleted: true } : null);
+const pollOut = (m, me) => {
+  const p = parseCard(m.poll); // same decrypt-and-parse as cards
+  if (!p) return null;
+  const votes = m.votes || [];
+  const voters = new Set(votes.map((v) => String(v.user)));
+  return {
+    question: p.question,
+    multi: Boolean(p.multi),
+    closed: Boolean(m.pollClosed),
+    total: voters.size,
+    options: p.options.map((o) => {
+      const who = votes.filter((v) => v.option === o.id).map((v) => String(v.user));
+      return { id: o.id, text: o.text, card: o.card || null, count: who.length, voters: who, mine: who.includes(String(me)) };
+    }),
+  };
+};
 const chatOut = (m, me, replies = new Map()) => ({
   id: String(m._id),
+  poll: pollOut(m, me),
   reply: replyOut(m, replies),
   text: decrypt(m.text || ''), // .lean() results aren't decrypted automatically
   card: parseCard(m.card),
@@ -603,12 +652,40 @@ r.post('/:id/chat', async (req, res, next) => {
       card = buildCard(trip, req.body.card, req.body.tz);
       if (!card) return res.status(400).json({ error: "That item isn't on this trip any more" });
     }
-    if (!text && !card) return res.status(400).json({ error: 'Write a message first' });
+    let poll = null;
+    if (req.body?.poll) {
+      const q = String(req.body.poll.question || '').trim();
+      if (!q) return res.status(400).json({ error: 'Ask a question for the poll' });
+      if (q.length > 140) return res.status(400).json({ error: 'Keep the question under 140 characters' });
+      const raw = Array.isArray(req.body.poll.options) ? req.body.poll.options.slice(0, 6) : [];
+      const options = [];
+      for (const [i, o] of raw.entries()) {
+        if (o?.card) {
+          const c = buildCard(trip, o.card, req.body.tz);
+          if (!c) return res.status(400).json({ error: "One of the options isn't on this trip any more" });
+          options.push({ id: `o${i}`, text: c.title.slice(0, 80), card: c });
+        } else {
+          const t = String(o?.text || '').trim();
+          if (t) options.push({ id: `o${i}`, text: t.slice(0, 80) });
+        }
+      }
+      if (options.length < 2) return res.status(400).json({ error: 'A poll needs at least 2 options' });
+      if (new Set(options.map((o) => o.text.toLowerCase())).size !== options.length) return res.status(400).json({ error: 'Two options are the same' });
+      poll = { question: q, multi: Boolean(req.body.poll.multi), options };
+    }
+    if (!text && !card && !poll) return res.status(400).json({ error: 'Write a message first' });
     if (text.length > CHAT_MAX) return res.status(400).json({ error: `Messages can be up to ${CHAT_MAX} characters` });
     // a reply must point at a message in this same chat
     const rid = req.body?.replyTo;
     const replyTo = rid && mongoose.isValidObjectId(rid) && (await TripMessage.exists({ _id: rid, trip: trip._id })) ? rid : null;
-    const msg = await TripMessage.create({ trip: trip._id, from: req.userId, text, replyTo, ...(card ? { card: JSON.stringify(card) } : {}) });
+    const msg = await TripMessage.create({
+      trip: trip._id,
+      from: req.userId,
+      text: poll ? '' : text,
+      replyTo,
+      ...(card && !poll ? { card: JSON.stringify(card) } : {}),
+      ...(poll ? { poll: JSON.stringify(poll), votes: [] } : {}),
+    });
     await Trip.updateOne({ _id: trip._id }, { $set: { [`chatReads.${req.userId}`]: msg.createdAt } });
     res.status(201).json({ message: chatOut(msg, req.userId, await chatReplies([msg])) });
   } catch (e) {
@@ -637,6 +714,46 @@ async function chatMessage(req, res) {
   }
   return { trip, msg };
 }
+
+// Vote: tap an option. Single choice moves your vote; multi choice toggles it. Tapping your vote again removes it.
+r.post('/:id/chat/:mid/vote', async (req, res, next) => {
+  try {
+    const found = await chatMessage(req, res);
+    if (!found) return;
+    const { msg } = found;
+    const p = parseCard(msg.poll);
+    if (!p) return res.status(400).json({ error: "That message isn't a poll" });
+    if (msg.pollClosed) return res.status(400).json({ error: 'This poll is closed' });
+    const option = String(req.body?.option || '');
+    if (!p.options.some((o) => o.id === option)) return res.status(400).json({ error: 'Pick one of the options' });
+    const me = String(req.userId);
+    const mine = (msg.votes || []).filter((v) => String(v.user) === me);
+    const had = mine.some((v) => v.option === option);
+    let votes = (msg.votes || []).filter((v) => !(String(v.user) === me && (p.multi ? v.option === option : true)));
+    if (!had) votes = [...votes, { user: req.userId, option }];
+    msg.votes = votes;
+    await msg.save();
+    res.json({ message: chatOut(msg, req.userId, await chatReplies([msg])) });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Close a poll (whoever made it, or the host): votes are frozen
+r.post('/:id/chat/:mid/close', async (req, res, next) => {
+  try {
+    const found = await chatMessage(req, res);
+    if (!found) return;
+    const { trip, msg } = found;
+    if (!msg.poll) return res.status(400).json({ error: "That message isn't a poll" });
+    if (!sameId(msg.from, req.userId) && !isOwner(trip, req.userId)) return res.status(403).json({ error: 'Only whoever made the poll or the host can close it' });
+    msg.pollClosed = true;
+    await msg.save();
+    res.json({ message: chatOut(msg, req.userId, await chatReplies([msg])) });
+  } catch (e) {
+    next(e);
+  }
+});
 
 // Double-tap heart: toggles my like
 r.post('/:id/chat/:mid/like', async (req, res, next) => {

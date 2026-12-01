@@ -202,11 +202,11 @@ export function StayForm({ initial = {}, people, me, onSubmit, onDelete }) {
       </div>
       <div className="grid2">
         <label>Check-in<input type="date" value={f.checkIn} onChange={set('checkIn')} required /></label>
-        <label>Check-out<input type="date" value={f.checkOut} onChange={set('checkOut')} required /></label>
+        <label>Check-out<input type="date" value={f.checkOut} onChange={set('checkOut')} min={f.checkIn || undefined} required /></label>
       </div>
       <div className="grid2">
         <label>Confirmation #<input value={f.confirmation} onChange={set('confirmation')} /></label>
-        <label>Total price (₹)<input type="number" min="0" value={f.price} onChange={set('price')} /></label>
+        <label>Total price (₹)<input type="number" min="0" max="100000000" step="any" value={f.price} onChange={set('price')} /></label>
       </div>
       <SplitFields people={people} value={f} onChange={setF} amount={f.price} />
       <label>Booking link<input type="url" value={f.link} onChange={set('link')} placeholder="https://airbnb.com/..." /></label>
@@ -297,7 +297,7 @@ export function TransportForm({ initial = {}, defaults = {}, people, me, onSubmi
         <label>Date<input type="date" value={f.departDate} onChange={set('departDate')} required /></label>
         <label><span className="tf-lbl">Time <span className="muted">(optional)</span></span><input type="time" value={f.departTime} onChange={set('departTime')} /></label>
       </div>
-      <label><span className="tf-lbl">Price (₹) <span className="muted">(optional)</span></span><input type="number" min="0" inputMode="decimal" value={f.price} onChange={set('price')} placeholder="0" /></label>
+      <label><span className="tf-lbl">Price (₹) <span className="muted">(optional)</span></span><input type="number" min="0" max="100000000" step="any" inputMode="decimal" value={f.price} onChange={set('price')} placeholder="0" /></label>
 
       <SplitFields people={people} value={f} onChange={setF} amount={f.price} />
 
@@ -357,7 +357,7 @@ export function ExpenseForm({ initial = {}, people, me, onSubmit, onDelete }) {
     <form onSubmit={submit} className="form">
       <label>What for<input value={f.title} onChange={set('title')} placeholder="Dinner at Thalassa / scooter rental" required autoFocus /></label>
       <div className="grid2">
-        <label>Amount (₹)<input type="number" min="0" step="any" value={f.amount} onChange={set('amount')} required /></label>
+        <label>Amount (₹)<input type="number" min="0.01" max="100000000" step="any" value={f.amount} onChange={set('amount')} required /></label>
         <label>Date<input type="date" value={f.date} onChange={set('date')} /></label>
       </div>
       <SplitFields people={people} value={f} onChange={setF} amount={f.amount} />

@@ -1,26 +1,41 @@
 // Sign in, slide by slide: welcome slides -> sign up one question per screen (or log in).
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
+import { api } from '../api';
 import Logo from '../components/Logo';
 import UsernameField, { suggestHandle } from '../components/UsernameField';
+import { maxDob } from './Consent';
+import { LEGAL } from '../legal';
+import { PasswordChecklist, passwordOk, nameError } from '../validate';
 
+// One welcome screen, then Get Started -> sign up (add entries here to make it a swipeable carousel again)
 const SLIDES = [
-  { img: '/scenes/backwaters.webp', title: 'Plan your next trip with your mates', text: 'One place for the whole group: where you stay, how you get there and what you do.' },
-  { img: '/scenes/mountains.webp', title: 'Stays, travel and plans, sorted', text: 'Find stays, compare flights, trains and buses, and line it all up day by day.' },
-  { img: '/scenes/beach.webp', title: 'Decide together, split it fairly', text: 'Group chat, suggestions for the host to approve, and a budget that splits itself.' },
+  { img: '/scenes/backwaters.webp', title: 'Decide together, split it fairly', text: 'Plan stays, travel and days out with your mates, chat as a group and let the budget split itself.' },
 ];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Steps of sign-up, one per screen
-const STEPS = ['name', 'handle', 'email', 'password', 'city'];
+const STEPS = ['name', 'dob', 'handle', 'email', 'password', 'city'];
+// Age in whole years from "YYYY-MM-DD"
+const ageOf = (s) => {
+  const [y, m, d] = s.split('-').map(Number);
+  const now = new Date();
+  let a = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) a--;
+  return a;
+};
 
 export default function AuthPage() {
   const { auth } = useAuth();
   const joining = window.location.pathname.startsWith('/join/');
-  const [screen, setScreen] = useState(joining ? 'signup' : 'intro'); // intro | signup | login
+  const resetToken = window.location.pathname === '/reset' ? new URLSearchParams(window.location.search).get('token') || '' : '';
+  const [screen, setScreen] = useState(resetToken ? 'reset' : joining ? 'signup' : 'intro'); // intro | signup | login | forgot | sent | reset
+  const [confirmPw, setConfirmPw] = useState('');
   const [slide, setSlide] = useState(0);
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState({ name: '', handle: '', email: '', password: '', homeCity: '' });
+  const [form, setForm] = useState({ name: '', handle: '', email: '', password: '', homeCity: '', dob: '' });
+  const [agree, setAgree] = useState(false);
+  const [underage, setUnderage] = useState(false);
   const [handleTouched, setHandleTouched] = useState(false);
   const [handleOk, setHandleOk] = useState(false);
   const [showPw, setShowPw] = useState(false);
@@ -60,22 +75,25 @@ export default function AuthPage() {
   // --- sign up
   const stepName = STEPS[step];
   const valid = {
-    name: form.name.trim().length > 0,
+    name: !nameError(form.name),
+    dob: /^\d{4}-\d{2}-\d{2}$/.test(form.dob),
     handle: handleOk,
     email: EMAIL_RE.test(form.email.trim()),
-    password: form.password.length >= 6,
-    city: true,
+    password: passwordOk(form.password),
+    city: agree,
   }[stepName];
 
   const submitSignup = async () => {
     setBusy(true);
     setErr('');
     try {
-      await auth('register', { ...form, name: form.name.trim(), email: form.email.trim() });
+      await auth('register', { ...form, name: form.name.trim(), email: form.email.trim(), acceptTerms: agree });
     } catch (e) {
       setBusy(false);
       // send them back to the step that needs fixing
-      if (e.field === 'handle') setStep(STEPS.indexOf('handle'));
+      if (e.field === 'dob' && e.status === 403) return setUnderage(true);
+      if (e.field === 'dob') setStep(STEPS.indexOf('dob'));
+      else if (e.field === 'handle') setStep(STEPS.indexOf('handle'));
       else if (/email/i.test(e.message)) setStep(STEPS.indexOf('email'));
       else if (/password/i.test(e.message)) setStep(STEPS.indexOf('password'));
       else if (/name/i.test(e.message)) setStep(0);
@@ -85,6 +103,16 @@ export default function AuthPage() {
   const next = (e) => {
     e?.preventDefault();
     if (!valid || busy) return;
+    if (stepName === 'dob' && ageOf(form.dob) < LEGAL.minAge) return setUnderage(true);
+    if (stepName === 'email') {
+      setBusy(true);
+      setErr('');
+      api('/auth/check-email', { method: 'POST', body: { email: form.email.trim() } })
+        .then((d) => (d.ok ? setStep(step + 1) : setErr(d.error)))
+        .catch(() => setStep(step + 1)) // can't check right now: the server checks again on sign-up
+        .finally(() => setBusy(false));
+      return;
+    }
     if (step < STEPS.length - 1) {
       setErr('');
       setStep(step + 1);
@@ -98,7 +126,34 @@ export default function AuthPage() {
     setBusy(true);
     setErr('');
     try {
-      await auth('login', { email: form.email.trim(), password: form.password });
+      await auth('login', { login: form.email.trim(), password: form.password });
+    } catch (ex) {
+      setErr(ex.message);
+      setBusy(false);
+    }
+  };
+
+  const forgot = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    try {
+      await api('/auth/forgot', { method: 'POST', body: { login: form.email.trim() } });
+      setScreen('sent');
+    } catch (ex) {
+      setErr(ex.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reset = async (e) => {
+    e.preventDefault();
+    if (form.password !== confirmPw) return setErr("The two passwords don't match");
+    setBusy(true);
+    setErr('');
+    try {
+      await auth('reset', { token: resetToken, password: form.password });
+      window.history.replaceState(null, '', '/'); // the link is used up; land on the home page
     } catch (ex) {
       setErr(ex.message);
       setBusy(false);
@@ -119,11 +174,11 @@ export default function AuthPage() {
           <span className="ob-logo"><Logo height={40} ink="#fff" /></span>
         </div>
         <div className="ob-sheet" onPointerDown={onDown} onPointerUp={onUp}>
-          <div className="ob-dots" role="tablist" aria-label="Welcome slides">
+          {SLIDES.length > 1 && <div className="ob-dots" role="tablist" aria-label="Welcome slides">
             {SLIDES.map((_, i) => (
               <button key={i} role="tab" aria-selected={i === slide} aria-label={`Slide ${i + 1}`} className={i === slide ? 'on' : ''} onClick={() => setSlide(i)} />
             ))}
-          </div>
+          </div>}
           <div className="ob-copy" key={slide}>
             <h1>{s.title}</h1>
             <p>{s.text}</p>
@@ -137,8 +192,90 @@ export default function AuthPage() {
             <p className="ob-foot">
               Already have an account? <button className="ob-link" onClick={() => go('login')}>Log in</button>
             </p>
+            <p className="ob-legal"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/guidelines">Guidelines</a></p>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (screen === 'forgot' || screen === 'sent') {
+    const sent = screen === 'sent';
+    return (
+      <div className="ob">
+        <div className="ob-art short">
+          <img src="/scenes/backwaters.webp" alt="" className="on" />
+          <button className="ob-back" onClick={() => { setErr(''); setScreen('login'); }} aria-label="Back"><Chevron /></button>
+        </div>
+        <form className="ob-sheet" onSubmit={sent ? (e) => { e.preventDefault(); setScreen('login'); } : forgot}>
+          <div className="ob-copy" key={screen}>
+            <h1>{sent ? 'Check your email' : 'Forgot your password?'}</h1>
+            <p>
+              {sent
+                ? <>If there's an account for <b>{form.email.trim()}</b>, we've sent a link to its email to reset the password. It expires in 30 minutes. Check your spam folder too.</>
+                : "Enter your email or username and we'll email you a link to choose a new password."}
+            </p>
+          </div>
+          {!sent && (
+            <div className="ob-fields">
+              <label className="ob-field">
+                <span>Email or username</span>
+                <input ref={inputRef} type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={form.email} onChange={set('email')} placeholder="you@example.com or @username" required />
+              </label>
+              {err && <div className="ob-err" role="alert">{err}</div>}
+            </div>
+          )}
+          <div className="ob-bottom">
+            {sent ? (
+              <>
+                <button className="ob-btn">Back to log in</button>
+                <p className="ob-foot">Didn't get it? <button type="button" className="ob-link" onClick={() => setScreen('forgot')}>Send again</button></p>
+              </>
+            ) : (
+              <button className="ob-btn" disabled={busy || form.email.trim().length < 3}>{busy ? 'Sending…' : 'Send reset link'}</button>
+            )}
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  if (screen === 'reset') {
+    const strong = passwordOk(form.password);
+    return (
+      <div className="ob">
+        <div className="ob-art short">
+          <img src="/scenes/backwaters.webp" alt="" className="on" />
+        </div>
+        <form className="ob-sheet" onSubmit={reset}>
+          <div className="ob-copy">
+            <h1>Choose a new password</h1>
+            <p>At least 8 characters with a letter and a number. You'll be logged in straight after.</p>
+          </div>
+          <div className="ob-fields">
+            <label className="ob-field">
+              <span>New password</span>
+              <span className="ob-pw">
+                <input ref={inputRef} type={showPw ? 'text' : 'password'} autoComplete="new-password" value={form.password} onChange={set('password')} placeholder="At least 6 characters" />
+                <button type="button" className="ob-eye" onClick={() => setShowPw((v) => !v)}>{showPw ? 'Hide' : 'Show'}</button>
+              </span>
+              <PasswordChecklist value={form.password} />
+            </label>
+            <label className="ob-field">
+              <span>Type it again</span>
+              <input type={showPw ? 'text' : 'password'} autoComplete="new-password" value={confirmPw} onChange={(e) => { setErr(''); setConfirmPw(e.target.value); }} placeholder="Same password" />
+            </label>
+            {err && (
+              <div className="ob-err" role="alert">
+                {err}{' '}
+                {/expired|used/i.test(err) && <button type="button" className="ob-link" onClick={() => { window.history.replaceState(null, '', '/'); setErr(''); setScreen('forgot'); }}>Get a new link</button>}
+              </div>
+            )}
+          </div>
+          <div className="ob-bottom">
+            <button className="ob-btn" disabled={busy || !strong || !confirmPw}>{busy ? 'Saving…' : 'Save and log in'}</button>
+          </div>
+        </form>
       </div>
     );
   }
@@ -157,8 +294,8 @@ export default function AuthPage() {
           </div>
           <div className="ob-fields">
             <label className="ob-field">
-              <span>Email</span>
-              <input ref={inputRef} type="email" autoComplete="email" inputMode="email" value={form.email} onChange={set('email')} placeholder="you@example.com" required />
+              <span>Email or username</span>
+              <input ref={inputRef} type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={form.email} onChange={set('email')} placeholder="you@example.com or @username" required />
             </label>
             <label className="ob-field">
               <span>Password</span>
@@ -167,6 +304,7 @@ export default function AuthPage() {
                 <button type="button" className="ob-eye" onClick={() => setShowPw((v) => !v)}>{showPw ? 'Hide' : 'Show'}</button>
               </span>
             </label>
+            <button type="button" className="ob-link ob-forgot" onClick={() => { setErr(''); setScreen('forgot'); }}>Forgot password?</button>
             {err && <div className="ob-err" role="alert">{err}</div>}
           </div>
           <div className="ob-bottom">
@@ -180,13 +318,31 @@ export default function AuthPage() {
     );
   }
 
+  if (underage) {
+    return (
+      <div className="ob">
+        <div className="ob-art short"><img src="/scenes/backwaters.webp" alt="" className="on" /></div>
+        <div className="ob-sheet">
+          <div className="ob-copy">
+            <h1>Sorry, TripMate is for adults</h1>
+            <p>You need to be {LEGAL.minAge} or older to create an account. We haven't saved anything you entered.</p>
+          </div>
+          <div className="ob-bottom">
+            <button className="ob-btn" onClick={() => { setUnderage(false); setForm({ name: '', handle: '', email: '', password: '', homeCity: '', dob: '' }); setStep(0); setScreen('intro'); }}>OK</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // sign up
   const Q = {
+    dob: { title: `When were you born${first ? `, ${first}` : ''}?`, text: `TripMate is for people aged ${LEGAL.minAge} and over. Your date of birth stays private and can't be changed later.` },
     name: { title: joining ? "You're invited! What's your name?" : "What's your name?", text: 'This is how your trip mates will see you.' },
     handle: { title: `Pick a username${first ? `, ${first}` : ''}`, text: 'Mates can find you by your @username. You can change it later.' },
     email: { title: "What's your email?", text: "You'll log in with it. Nobody else on TripMate can see it." },
-    password: { title: 'Create a password', text: 'At least 6 characters.' },
-    city: { title: 'Where do you usually travel from?', text: "We'll fill it in as your starting point. You can skip this." },
+    password: { title: 'Create a password', text: 'Use at least 8 characters with a letter and a number.' },
+    city: { title: 'Last step', text: "Where do you usually travel from? We'll fill it in as your starting point (optional)." },
   }[stepName];
 
   return (
@@ -195,7 +351,7 @@ export default function AuthPage() {
         <img src="/scenes/backwaters.webp" alt="" className="on" />
         <button className="ob-back" onClick={back} aria-label="Back"><Chevron /></button>
       </div>
-      <form className="ob-sheet" onSubmit={next}>
+      <form className="ob-sheet" onSubmit={next} noValidate>
         <div className="ob-progress" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
           {STEPS.map((s, i) => <i key={s} className={i <= step ? 'on' : ''} />)}
         </div>
@@ -208,6 +364,14 @@ export default function AuthPage() {
             <label className="ob-field">
               <span>Full name</span>
               <input ref={inputRef} value={form.name} onChange={set('name')} placeholder="Riya Shah" autoComplete="name" maxLength={60} />
+              {form.name.trim() && nameError(form.name) && <span className="ob-hint bad">{nameError(form.name)}</span>}
+            </label>
+          )}
+          {stepName === 'dob' && (
+            <label className="ob-field">
+              <span>Date of birth</span>
+              <input ref={inputRef} type="date" value={form.dob} max={maxDob()} min="1900-01-01" onChange={set('dob')} />
+              <span className="ob-hint">Please check it: this can't be changed later.</span>
             </label>
           )}
           {stepName === 'handle' && (
@@ -236,7 +400,7 @@ export default function AuthPage() {
                 <input ref={inputRef} type={showPw ? 'text' : 'password'} autoComplete="new-password" value={form.password} onChange={set('password')} placeholder="At least 6 characters" />
                 <button type="button" className="ob-eye" onClick={() => setShowPw((v) => !v)}>{showPw ? 'Hide' : 'Show'}</button>
               </span>
-              {form.password && form.password.length < 6 && <span className="ob-hint">{6 - form.password.length} more character{6 - form.password.length === 1 ? '' : 's'}</span>}
+              <PasswordChecklist value={form.password} />
             </label>
           )}
           {stepName === 'city' && (
@@ -245,11 +409,17 @@ export default function AuthPage() {
               <input ref={inputRef} value={form.homeCity} onChange={set('homeCity')} placeholder="Mumbai" autoComplete="address-level2" maxLength={80} />
             </label>
           )}
+          {stepName === 'city' && (
+            <label className="tickbox ob-agree">
+              <input type="checkbox" checked={agree} onChange={(e) => { setErr(''); setAgree(e.target.checked); }} />
+              <span>I'm {LEGAL.minAge} or older and I agree to the <a href="/terms" target="_blank" rel="noreferrer">Terms of Service</a>, <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a> and <a href="/guidelines" target="_blank" rel="noreferrer">Community Guidelines</a>.</span>
+            </label>
+          )}
           {err && <div className="ob-err" role="alert">{err}</div>}
         </div>
         <div className="ob-bottom">
           <button className="ob-btn" disabled={!valid || busy}>
-            {busy ? 'Creating your account…' : step === STEPS.length - 1 ? (form.homeCity.trim() ? 'Create account' : 'Skip and create account') : 'Next'}
+            {busy ? 'Creating your account…' : step === STEPS.length - 1 ? 'Create account' : 'Next'}
           </button>
           <p className="ob-foot">
             Already have an account? <button type="button" className="ob-link" onClick={() => go('login')}>Log in</button>

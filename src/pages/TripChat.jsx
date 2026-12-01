@@ -7,6 +7,8 @@ import { useAuth } from '../auth';
 import { Avatar } from '../components/Mates';
 import { BackButton } from '../components/ui';
 import { ChatCard, ShareSheet, cardTab } from '../components/ChatCards';
+import { PollComposer, PollCard } from '../components/Polls';
+import Modal from '../components/Modal';
 
 const POLL_MS = 3000;
 const GAP_MS = 60 * 60 * 1000; // a time stamp row when an hour has passed
@@ -37,6 +39,8 @@ export default function TripChat() {
   const [text, setText] = useState('');
   const [menu, setMenu] = useState(null);
   const [sharing, setSharing] = useState(false);
+  const [plusMenu, setPlusMenu] = useState(false); // + : share a trip item or create a poll
+  const [polling, setPolling] = useState(false);
   const [replyTo, setReplyTo] = useState(null); // the message being replied to
   const list = useRef(null);
   const nearBottom = useRef(true);
@@ -124,6 +128,49 @@ export default function TripChat() {
     }
     setPending((p) => p.filter((x) => x.id !== tmp.id));
     input.current?.focus();
+  };
+
+  const createPoll = async (poll) => {
+    const rt = replyTo;
+    const d = await api(`/trips/${id}/chat`, { method: 'POST', body: { poll, tz: new Date().getTimezoneOffset(), ...(rt ? { replyTo: rt.id } : {}) } });
+    setReplyTo(null);
+    setPolling(false);
+    nearBottom.current = true;
+    setMsgs((m) => [...m, d.message]);
+  };
+  const vote = async (m, option) => {
+    // optimistic: move / toggle my vote right away
+    const me = String(user.id);
+    const bump = (msg) => {
+      if (msg.id !== m.id || !msg.poll) return msg;
+      const had = msg.poll.options.find((o) => o.id === option)?.mine;
+      const options = msg.poll.options.map((o) => {
+        let voters = o.voters;
+        if (o.id === option) voters = had ? voters.filter((v) => v !== me) : [...voters, me];
+        else if (!msg.poll.multi && !had) voters = voters.filter((v) => v !== me);
+        return { ...o, voters, count: voters.length, mine: voters.includes(me) };
+      });
+      const total = new Set(options.flatMap((o) => o.voters)).size;
+      return { ...msg, poll: { ...msg.poll, options, total } };
+    };
+    setMsgs((all) => all.map(bump));
+    try {
+      const d = await api(`/trips/${id}/chat/${m.id}/vote`, { method: 'POST', body: { option } });
+      setMsgs((all) => all.map((x) => (x.id === m.id ? d.message : x)));
+      older.current = older.current.map((x) => (x.id === m.id ? d.message : x));
+    } catch (e) {
+      setErr(e.message);
+      load();
+    }
+  };
+  const closePoll = async (m) => {
+    setMenu(null);
+    try {
+      const d = await api(`/trips/${id}/chat/${m.id}/close`, { method: 'POST' });
+      setMsgs((all) => all.map((x) => (x.id === m.id ? d.message : x)));
+    } catch (e) {
+      setErr(e.message);
+    }
   };
 
   const like = async (m) => {
@@ -219,7 +266,7 @@ export default function TripChat() {
           const showStamp = !prev || new Date(m.at) - new Date(prev.at) > GAP_MS;
           const joinPrev = prev && !showStamp && prev.from === m.from && new Date(m.at) - new Date(prev.at) < GROUP_MS;
           const joinNext = next && next.from === m.from && new Date(next.at) - new Date(m.at) < GROUP_MS && new Date(next.at) - new Date(m.at) <= GAP_MS;
-          const big = !m.card && EMOJI_ONLY.test(m.text || '');
+          const big = !m.card && !m.poll && EMOJI_ONLY.test(m.text || '');
           const sender = who(m.from);
           return (
             <div key={m.id} id={`msg-${m.id}`} className="dm-item">
@@ -236,7 +283,7 @@ export default function TripChat() {
               <div className={`dm-msg ${m.mine ? 'mine' : 'theirs'} ${joinPrev ? 'join-prev' : ''} ${joinNext ? 'join-next' : ''} ${m.likes ? 'liked' : ''}`}>
                 {!m.mine && <span className="dm-msg-avatar">{!joinNext && <Avatar name={sender.name} src={sender.avatar} size={28} />}</span>}
                 <div
-                  className={`dm-bubble ${big ? 'big' : ''} ${m.pending ? 'pending' : ''} ${m.card || m.sharing ? 'has-card' : ''}`}
+                  className={`dm-bubble ${big ? 'big' : ''} ${m.pending ? 'pending' : ''} ${m.card || m.sharing || m.poll ? 'has-card' : ''}`}
                   onDoubleClick={() => like(m)}
                   onPointerDown={() => pressStart(m)}
                   onPointerUp={pressEnd}
@@ -248,7 +295,9 @@ export default function TripChat() {
                   }}
                   title={stamp(m.at)}
                 >
-                  {m.card ? (
+                  {m.poll ? (
+                    <PollCard poll={m.poll} people={people} onVote={(opt) => vote(m, opt)} pending={m.pending} />
+                  ) : m.card ? (
                     <ChatCard card={m.card} onOpen={() => nav(`/trips/${id}?tab=${cardTab(m.card)}`)} />
                   ) : m.sharing ? (
                     <span className="cc cc-loading">Sharing…</span>
@@ -266,7 +315,8 @@ export default function TripChat() {
                   <div className="dm-menu" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => startReply(m)}>Reply</button>
                     <button onClick={() => like(m)}>{m.likedByMe ? 'Unlike' : 'Like'}</button>
-                    {!m.card && <button onClick={() => navigator.clipboard?.writeText(m.text).then(() => setMenu(null))}>Copy</button>}
+                    {!m.card && !m.poll && <button onClick={() => navigator.clipboard?.writeText(m.text).then(() => setMenu(null))}>Copy</button>}
+                    {m.poll && !m.poll.closed && (m.mine || meIsHost) && <button onClick={() => closePoll(m)}>Close poll</button>}
                     {(m.mine || meIsHost) && <button className="danger" onClick={() => unsend(m)}>{m.mine ? 'Unsend' : 'Remove'}</button>}
                   </div>
                 )}
@@ -295,7 +345,7 @@ export default function TripChat() {
           send();
         }}
       >
-        <button type="button" className="gc-plus" onClick={() => setSharing(true)} aria-label="Share a stay, place or plan">
+        <button type="button" className="gc-plus" onClick={() => setPlusMenu(true)} aria-label="Share a trip item or create a poll">
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
         </button>
         <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder="Message the group…" maxLength={2000} aria-label="Message the group" enterKeyHint="send" />
@@ -304,6 +354,21 @@ export default function TripChat() {
         </button>
       </form>
 
+      {plusMenu && (
+        <Modal title="Add to chat" onClose={() => setPlusMenu(false)} className="plus-sheet">
+          <div className="plus-opts">
+            <button type="button" className="plus-opt" onClick={() => { setPlusMenu(false); setSharing(true); }}>
+              <span className="plus-ico"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a7 7 0 0 0-7 7c0 5.2 7 12 7 12s7-6.8 7-12a7 7 0 0 0-7-7zm0 4.3a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 0 1 0-5.4z" fill="currentColor" fillRule="evenodd" /></svg></span>
+              <span className="plus-text"><b>Share a trip item</b><span>A stay, travel, saved place or a day's plan</span></span>
+            </button>
+            <button type="button" className="plus-opt" onClick={() => { setPlusMenu(false); setPolling(true); }}>
+              <span className="plus-ico"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" /></svg></span>
+              <span className="plus-text"><b>Create a poll</b><span>Let the group vote: places, dates, anything</span></span>
+            </button>
+          </div>
+        </Modal>
+      )}
+      {polling && <PollComposer tripId={id} onCreate={createPoll} onClose={() => setPolling(false)} />}
       {sharing && (
         <ShareSheet
           tripId={id}

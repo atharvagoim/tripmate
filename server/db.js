@@ -26,9 +26,32 @@ const userSchema = new mongoose.Schema(
     avatar: { type: String, default: '' }, // small square JPEG/PNG/WebP as a data URL (resized in the browser)
     // Public @handle, made from the name (never from the email, which stays private)
     handle: { type: String, trim: true, lowercase: true, unique: true, sparse: true },
+    // Trips pinned to the top of this person's home page (newest pin first)
+    pinnedTrips: { type: [Schema.Types.ObjectId], default: [] },
+    // When the @username was last changed (sign-up doesn't count): it can change once every 14 days
+    handleChangedAt: { type: Date, default: undefined },
+    // Date of birth "YYYY-MM-DD" (encrypted). Set once, never changed (see the pre-save guard below).
+    dob: { type: String, default: undefined, ...secret },
+    ageVerifiedAt: { type: Date, default: undefined },
+    // Which version of the Terms / Privacy Policy they accepted, and when
+    termsVersion: { type: String, default: undefined },
+    termsAcceptedAt: { type: Date, default: undefined },
+    // Password reset: only a SHA-256 of the emailed token is kept, valid until resetExpires, used once
+    resetHash: { type: String, default: undefined, index: { sparse: true } },
+    resetExpires: { type: Date, default: undefined },
+    resetSentAt: { type: Date, default: undefined },
   },
   { timestamps: true }
 );
+// Date of birth can be set once and then never changed (it's encrypted, so compare the decrypted value)
+userSchema.post('init', function rememberDob() {
+  this.$locals.dobAtLoad = this.dob || null;
+});
+userSchema.pre('save', function dobIsPermanent() {
+  if (!this.isNew && this.$locals.dobAtLoad && this.isModified('dob') && this.dob !== this.$locals.dobAtLoad) {
+    throw new Error("Date of birth can't be changed");
+  }
+});
 userSchema.pre('validate', function setEmailHash() {
   if (this.isModified('email') || !this.emailHash) this.emailHash = emailIndex(this.email);
 });
@@ -313,6 +336,11 @@ const tripMessageSchema = new Schema(
     card: { type: String, default: undefined, ...secret },
     replyTo: { type: Schema.Types.ObjectId, default: null }, // an earlier message in the same chat
     likes: [{ type: Schema.Types.ObjectId }],
+    // A poll: question + options as encrypted JSON {question, multi, options:[{id, text, card?}]}; votes in the clear
+    // (who picked which option id, no text), so counting doesn't need decrypting.
+    poll: { type: String, default: undefined, ...secret },
+    votes: { type: [{ _id: false, user: Schema.Types.ObjectId, option: String }], default: undefined },
+    pollClosed: { type: Boolean, default: undefined },
   },
   { timestamps: true }
 );
