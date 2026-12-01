@@ -2319,3 +2319,57 @@ body::before { content: ""; position: fixed; z-index: 1000; top: 0; left: 0; rig
 .mt-btn:not(:disabled):active { opacity: 0.7; }
 .mt-empty { margin: 8px 0 0; font-size: 13px; color: #8a8a90; }
 .mt-leave p { margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #333; }
+
+/* =====================================================================
+   Sign in: welcome slides, sign up one question per screen, log in
+   ===================================================================== */
+.ob { position: relative; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 480px; margin: 0 auto; background: #fff; overflow: hidden; }
+.ob-art { position: relative; flex: none; height: 38vh; min-height: 220px; overflow: hidden; background: #cfe6f7; touch-action: pan-y; user-select: none; }
+.ob-art.tall { height: 56vh; min-height: 300px; }
+.ob-art.short { height: 26vh; min-height: 170px; }
+.ob-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.06); transition: opacity 0.6s ease, transform 1.2s ease; }
+.ob-art img.on { opacity: 1; transform: scale(1); }
+.ob-logo { position: absolute; left: 22px; top: calc(18px + env(safe-area-inset-top)); line-height: 0; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.25)); }
+.ob-back { position: absolute; left: 14px; top: calc(14px + env(safe-area-inset-top)); width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); color: #000; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); cursor: pointer; }
+
+.ob-sheet { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; margin-top: -30px; padding: 22px 24px calc(22px + env(safe-area-inset-bottom)); border-radius: 30px 30px 0 0; background: #fff; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.06); }
+.ob-dots { display: flex; justify-content: center; gap: 6px; margin-bottom: 22px; }
+.ob-dots button { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50px; background: #d6d6db; cursor: pointer; transition: width 0.25s, background 0.25s; }
+.ob-dots button.on { width: 22px; background: #000; }
+.ob-progress { display: flex; gap: 6px; margin-bottom: 22px; }
+.ob-progress i { flex: 1; height: 4px; border-radius: 50px; background: #ececf0; transition: background 0.3s; }
+.ob-progress i.on { background: #000; }
+
+.ob-copy { animation: ob-in 0.35s ease both; }
+.ob-copy h1 { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: #000; }
+.ob-copy p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: #6b6b70; }
+@keyframes ob-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+
+.ob-fields { display: flex; flex-direction: column; gap: 14px; margin-top: 22px; animation: ob-in 0.35s 0.05s ease both; }
+.ob-field { display: flex; flex-direction: column; gap: 6px; margin: 0; font-size: 13px; font-weight: 500; color: #000; }
+.ob-field input, .ob .uname-box input { font-size: 16px; }
+.ob-field > input, .ob-pw { height: 52px; min-height: 0; padding: 0 16px; border: 1.5px solid #e3e3e8; border-radius: 14px; background: #fff; box-shadow: none; font: 400 16px var(--font); color: #000; }
+.ob-field > input:focus, .ob-pw:focus-within { outline: none; border-color: #000; box-shadow: none; }
+.ob-pw { display: flex; align-items: center; gap: 8px; padding-right: 6px; }
+.ob-pw input { flex: 1; min-width: 0; height: 100%; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; }
+.ob-pw input:focus { outline: none; box-shadow: none; }
+.ob-eye { flex: none; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: #f1f1f3; color: #000; font: 600 12px var(--font); cursor: pointer; }
+.ob-hint { font-size: 12px; font-weight: 500; color: #8a8a90; }
+.ob-err { padding: 10px 14px; border-radius: 12px; background: #fff0f0; color: #d42a2a; font-size: 13px; font-weight: 500; }
+.ob .uname { font-size: 13px; font-weight: 500; color: #000; }
+.ob .uname-box { min-height: 52px; margin-top: 6px; padding-left: 16px; border: 1.5px solid #e3e3e8; border-radius: 14px; background: #fff; }
+.ob .uname-box:focus-within { border-color: #000; }
+.ob .uname-box.ok { border-color: #12a150; }
+.ob .uname-box.bad { border-color: #ed4956; }
+
+.ob-bottom { margin-top: auto; padding-top: 28px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.ob-btn { width: 100%; max-width: 320px; height: 52px; border: 0; border-radius: 50px; background: #111; color: #fff; font: 600 16px var(--font); cursor: pointer; transition: opacity 0.15s, transform 0.1s; }
+.ob-btn:active:not(:disabled) { transform: scale(0.98); }
+.ob-btn:disabled { opacity: 0.35; cursor: default; }
+.ob-foot { margin: 0; font-size: 13px; color: #6b6b70; }
+.ob-link { padding: 0; border: 0; background: none; color: #e0245e; font: 600 13px var(--font); cursor: pointer; }
+
+@media (min-width: 560px) {
+  body:has(.ob) { background: #f3f4f7; }
+  .ob { min-height: auto; height: min(860px, calc(100vh - 48px)); margin: 24px auto; border-radius: 34px; box-shadow: 0 30px 80px rgba(20, 30, 50, 0.15); }
+}

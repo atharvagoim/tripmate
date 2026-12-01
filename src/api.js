@@ -22,6 +22,11 @@ export async function api(path, { method = 'GET', body } = {}) {
     setToken(null);
     window.dispatchEvent(new Event('tm-logout'));
   }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.field = data.field; // e.g. 'handle' when a username is taken, so forms can point at it
+    throw err;
+  }
   return data;
 }
